@@ -30,7 +30,8 @@ export default function MapScreen() {
 
   const floor = FLOORS.find(f => f.id === currentFloor);
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
+  // On web, the tab bar is ~56px; add clearance so the room card never slides behind it
+  const bottomPad = Platform.OS === "web" ? 72 : insets.bottom;
   const matchCount = highlightedRooms.length;
 
   const handleLocationSet = (roomName: string) => {
