@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "nHDGRBUvybI3nhFcaJUBd"
+uri = "file://artifacts/hospital-wayfinding/assets/images/icon.png"
+type = "image"
+title = "hospital wayfinding app icon"
