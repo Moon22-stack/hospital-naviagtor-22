@@ -3,6 +3,7 @@ import {
   Animated,
   FlatList,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -12,13 +13,22 @@ import {
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { useHospital } from "@/context/HospitalContext";
-import { Room } from "@/constants/mapData";
+import { QUICK_CATEGORIES, Room } from "@/constants/mapData";
+import * as Haptics from "expo-haptics";
+
+const TYPE_ICON: Record<string, string> = {
+  room: "square",
+  elevator: "chevrons-up",
+  stairs: "wind",
+  entrance: "log-in",
+  restroom: "droplet",
+  corridor: "minus",
+};
 
 export default function SearchBar() {
   const colors = useColors();
   const {
     rooms,
-    currentFloor,
     searchQuery,
     setSearchQuery,
     setHighlightedRooms,
@@ -29,50 +39,46 @@ export default function SearchBar() {
 
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<TextInput>(null);
-  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const dropdownAnim = useRef(new Animated.Value(0)).current;
 
   const results = searchQuery.trim().length >= 1
-    ? rooms.filter(r =>
-        r.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        r.department.toLowerCase().includes(searchQuery.toLowerCase())
-      ).slice(0, 8)
-    : [];
-
-  useEffect(() => {
-    if (searchQuery.trim()) {
-      const ids = rooms
+    ? rooms
         .filter(r =>
           r.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
           r.department.toLowerCase().includes(searchQuery.toLowerCase())
         )
-        .map(r => r.id);
-      setHighlightedRooms(ids);
+        .filter(r => r.type !== "corridor")
+        .slice(0, 7)
+    : [];
+
+  const showDropdown = results.length > 0 && focused;
+
+  useEffect(() => {
+    if (searchQuery.trim()) {
+      setHighlightedRooms(
+        rooms.filter(r =>
+          r.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          r.department.toLowerCase().includes(searchQuery.toLowerCase())
+        ).map(r => r.id)
+      );
     } else {
       setHighlightedRooms([]);
     }
   }, [searchQuery, rooms]);
 
   useEffect(() => {
-    Animated.timing(fadeAnim, {
-      toValue: results.length > 0 && focused ? 1 : 0,
-      duration: 180,
+    Animated.timing(dropdownAnim, {
+      toValue: showDropdown ? 1 : 0,
+      duration: 160,
       useNativeDriver: true,
     }).start();
-  }, [results.length, focused]);
+  }, [showDropdown]);
 
-  const handleSelect = useCallback((room: Room) => {
+  const navigate = useCallback((room: Room, getDirections = false) => {
+    Haptics.selectionAsync();
     setCurrentFloor(room.floor);
     setSelectedRoom(room);
-    setSearchQuery("");
-    setHighlightedRooms([]);
-    inputRef.current?.blur();
-    setFocused(false);
-  }, []);
-
-  const handleGetDirections = useCallback((room: Room) => {
-    setDirectionsTarget(room);
-    setCurrentFloor(room.floor);
-    setSelectedRoom(room);
+    if (getDirections) setDirectionsTarget(room);
     setSearchQuery("");
     setHighlightedRooms([]);
     inputRef.current?.blur();
@@ -87,77 +93,105 @@ export default function SearchBar() {
     inputRef.current?.focus();
   }, []);
 
-  const containerBg = { backgroundColor: colors.card };
-  const containerBorder = { borderColor: focused ? colors.primary : colors.border };
+  const handleCategory = useCallback((query: string) => {
+    Haptics.selectionAsync();
+    setSearchQuery(query);
+    inputRef.current?.focus();
+    setFocused(true);
+  }, []);
 
   return (
     <View style={styles.wrapper}>
-      <View style={[styles.searchContainer, containerBg, containerBorder]}>
-        <Feather name="search" size={18} color={focused ? colors.primary : colors.mutedForeground} />
+      {/* Search input */}
+      <View style={[
+        styles.searchBox,
+        { backgroundColor: colors.card, borderColor: focused ? colors.primary : colors.border }
+      ]}>
+        <Feather name="search" size={17} color={focused ? colors.primary : colors.mutedForeground} />
         <TextInput
           ref={inputRef}
           style={[styles.input, { color: colors.foreground }]}
-          placeholder="Search departments or rooms..."
+          placeholder="Search rooms or departments..."
           placeholderTextColor={colors.mutedForeground}
           value={searchQuery}
           onChangeText={setSearchQuery}
           onFocus={() => setFocused(true)}
-          onBlur={() => setTimeout(() => setFocused(false), 150)}
+          onBlur={() => setTimeout(() => setFocused(false), 180)}
           returnKeyType="search"
           autoCorrect={false}
           autoCapitalize="none"
-          clearButtonMode="never"
         />
-        {searchQuery.length > 0 && (
+        {searchQuery.length > 0 ? (
           <TouchableOpacity onPress={handleClear} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-            <Feather name="x" size={18} color={colors.mutedForeground} />
+            <View style={[styles.clearBtn, { backgroundColor: colors.muted }]}>
+              <Feather name="x" size={11} color={colors.mutedForeground} />
+            </View>
           </TouchableOpacity>
-        )}
+        ) : null}
       </View>
 
-      {results.length > 0 && focused && (
+      {/* Quick categories — shown when not searching */}
+      {!searchQuery && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categories} contentContainerStyle={styles.categoriesContent}>
+          {QUICK_CATEGORIES.map(cat => (
+            <TouchableOpacity
+              key={cat.label}
+              onPress={() => handleCategory(cat.query)}
+              style={[styles.catChip, { backgroundColor: colors.secondary, borderColor: colors.border }]}
+              activeOpacity={0.7}
+            >
+              <Feather name={cat.icon as any} size={12} color={colors.primary} />
+              <Text style={[styles.catLabel, { color: colors.foreground }]}>{cat.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      )}
+
+      {/* Results dropdown */}
+      {showDropdown && (
         <Animated.View
           style={[
             styles.dropdown,
             {
               backgroundColor: colors.card,
               borderColor: colors.border,
-              shadowColor: colors.foreground,
-              opacity: fadeAnim,
+              opacity: dropdownAnim,
+              transform: [{ translateY: dropdownAnim.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] }) }],
             },
           ]}
         >
-          <FlatList
-            data={results}
-            keyExtractor={item => item.id}
-            keyboardShouldPersistTaps="handled"
-            scrollEnabled={results.length > 4}
-            style={{ maxHeight: 280 }}
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={[styles.resultItem, { borderBottomColor: colors.border }]}
-                onPress={() => handleSelect(item)}
-              >
-                <View style={styles.resultLeft}>
-                  <View style={[styles.floorBadge, { backgroundColor: colors.secondary }]}>
-                    <Text style={[styles.floorText, { color: colors.primary }]}>
-                      {item.floor === 0 ? "G" : item.floor}
+          {results.map((item, idx) => (
+            <TouchableOpacity
+              key={item.id}
+              style={[
+                styles.resultItem,
+                idx < results.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+              ]}
+              onPress={() => navigate(item)}
+            >
+              <View style={[styles.typeIcon, { backgroundColor: colors.secondary }]}>
+                <Feather name={(TYPE_ICON[item.type] ?? "square") as any} size={12} color={colors.primary} />
+              </View>
+              <View style={styles.resultText}>
+                <Text style={[styles.resultName, { color: colors.foreground }]}>{item.name}</Text>
+                <View style={styles.resultMeta}>
+                  <Text style={[styles.resultDept, { color: colors.mutedForeground }]}>{item.department}</Text>
+                  <View style={[styles.floorPill, { backgroundColor: colors.primary + "22" }]}>
+                    <Text style={[styles.floorPillText, { color: colors.primary }]}>
+                      {item.floor === 0 ? "G" : item.floor}F
                     </Text>
                   </View>
-                  <View>
-                    <Text style={[styles.roomName, { color: colors.foreground }]}>{item.name}</Text>
-                    <Text style={[styles.deptName, { color: colors.mutedForeground }]}>{item.department}</Text>
-                  </View>
                 </View>
-                <TouchableOpacity
-                  onPress={() => handleGetDirections(item)}
-                  style={[styles.directionsBtn, { backgroundColor: colors.secondary }]}
-                >
-                  <Feather name="navigation" size={14} color={colors.primary} />
-                </TouchableOpacity>
+              </View>
+              <TouchableOpacity
+                onPress={() => navigate(item, true)}
+                style={[styles.dirBtn, { backgroundColor: colors.primary }]}
+                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              >
+                <Feather name="navigation" size={12} color="#fff" />
               </TouchableOpacity>
-            )}
-          />
+            </TouchableOpacity>
+          ))}
         </Animated.View>
       )}
     </View>
@@ -166,14 +200,13 @@ export default function SearchBar() {
 
 const styles = StyleSheet.create({
   wrapper: {
-    position: "relative",
     zIndex: 100,
   },
-  searchContainer: {
+  searchBox: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 12,
-    paddingVertical: Platform.OS === "ios" ? 12 : 8,
+    paddingVertical: Platform.OS === "ios" ? 11 : 8,
     borderRadius: 12,
     borderWidth: 1.5,
     gap: 8,
@@ -184,61 +217,92 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     padding: 0,
   },
+  clearBtn: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  categories: {
+    marginTop: 8,
+  },
+  categoriesContent: {
+    gap: 6,
+    paddingRight: 4,
+  },
+  catChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  catLabel: {
+    fontSize: 12,
+    fontFamily: "Inter_500Medium",
+  },
   dropdown: {
     position: "absolute",
-    top: "100%",
+    top: 50,
     left: 0,
     right: 0,
-    marginTop: 4,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
     overflow: "hidden",
-    elevation: 8,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
+    elevation: 12,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 16,
     zIndex: 200,
   },
   resultItem: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  resultLeft: {
-    flexDirection: "row",
-    alignItems: "center",
+    paddingVertical: 11,
     gap: 10,
-    flex: 1,
   },
-  floorBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+  typeIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
-  floorText: {
-    fontSize: 11,
-    fontFamily: "Inter_700Bold",
+  resultText: {
+    flex: 1,
   },
-  roomName: {
+  resultName: {
     fontSize: 14,
     fontFamily: "Inter_500Medium",
   },
-  deptName: {
+  resultMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 2,
+  },
+  resultDept: {
     fontSize: 12,
     fontFamily: "Inter_400Regular",
-    marginTop: 1,
   },
-  directionsBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  floorPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+  },
+  floorPillText: {
+    fontSize: 10,
+    fontFamily: "Inter_700Bold",
+  },
+  dirBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
-    marginLeft: 8,
   },
 });

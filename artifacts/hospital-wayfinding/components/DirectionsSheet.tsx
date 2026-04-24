@@ -12,27 +12,25 @@ import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useHospital } from "@/context/HospitalContext";
-import { FLOORS, generateDirections } from "@/constants/mapData";
+import { FLOORS, estimateTime, generateDirections } from "@/constants/mapData";
+import * as Haptics from "expo-haptics";
 
 export default function DirectionsSheet() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const {
-    directionsTarget,
-    setDirectionsTarget,
-    setSelectedRoom,
-    youAreHere,
-    rooms,
-  } = useHospital();
+  const { directionsTarget, setDirectionsTarget, setSelectedRoom, youAreHere, rooms } = useHospital();
 
-  const slideAnim = useRef(new Animated.Value(300)).current;
+  const slideAnim = useRef(new Animated.Value(400)).current;
 
   useEffect(() => {
+    if (directionsTarget) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
     Animated.spring(slideAnim, {
-      toValue: directionsTarget ? 0 : 300,
+      toValue: directionsTarget ? 0 : 400,
       useNativeDriver: true,
-      damping: 20,
-      stiffness: 200,
+      damping: 22,
+      stiffness: 220,
     }).start();
   }, [directionsTarget]);
 
@@ -46,6 +44,8 @@ export default function DirectionsSheet() {
   const fromRoom = youAreHere ? rooms.find(r => r.id === youAreHere.roomId) ?? null : null;
   const steps = generateDirections(fromRoom, directionsTarget);
   const targetFloor = FLOORS.find(f => f.id === directionsTarget.floor);
+  const estTime = estimateTime(steps);
+  const bottomPad = Platform.OS === "web" ? 34 : Math.max(insets.bottom, 8);
 
   return (
     <Animated.View
@@ -53,76 +53,96 @@ export default function DirectionsSheet() {
         styles.sheet,
         {
           backgroundColor: colors.card,
-          borderTopColor: colors.border,
-          paddingBottom: Math.max(insets.bottom, Platform.OS === "web" ? 34 : 0) + 16,
+          paddingBottom: bottomPad + 8,
           transform: [{ translateY: slideAnim }],
+          shadowColor: colors.foreground,
         },
       ]}
     >
-      <View style={styles.handle} />
+      {/* Drag handle */}
+      <View style={[styles.handle, { backgroundColor: colors.muted }]} />
 
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <View style={[styles.destIcon, { backgroundColor: colors.secondary }]}>
-            <Feather name="map-pin" size={16} color={colors.primary} />
-          </View>
-          <View>
-            <Text style={[styles.destName, { color: colors.foreground }]} numberOfLines={1}>
-              {directionsTarget.name}
-            </Text>
-            <Text style={[styles.destDept, { color: colors.mutedForeground }]}>
-              {directionsTarget.department} • {targetFloor?.name}
-            </Text>
-          </View>
+      {/* Header */}
+      <View style={[styles.header, { borderBottomColor: colors.border }]}>
+        <View style={[styles.destIconWrap, { backgroundColor: colors.primary + "18" }]}>
+          <Feather name="map-pin" size={18} color={colors.primary} />
+        </View>
+        <View style={styles.headerText}>
+          <Text style={[styles.destName, { color: colors.foreground }]} numberOfLines={1}>
+            {directionsTarget.name}
+          </Text>
+          <Text style={[styles.destMeta, { color: colors.mutedForeground }]}>
+            {directionsTarget.department} · {targetFloor?.name}
+          </Text>
         </View>
         <TouchableOpacity
           onPress={handleClose}
-          style={[styles.closeBtn, { backgroundColor: colors.secondary }]}
+          style={[styles.closeBtn, { backgroundColor: colors.muted }]}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Feather name="x" size={16} color={colors.mutedForeground} />
+          <Feather name="x" size={15} color={colors.mutedForeground} />
         </TouchableOpacity>
       </View>
 
-      {fromRoom && (
-        <View style={[styles.fromBanner, { backgroundColor: colors.secondary }]}>
-          <Feather name="navigation" size={12} color={colors.accent} />
-          <Text style={[styles.fromText, { color: colors.mutedForeground }]}>
-            From: {fromRoom.name}
-          </Text>
+      {/* Summary bar */}
+      <View style={[styles.summaryBar, { backgroundColor: colors.secondary }]}>
+        <View style={styles.summaryItem}>
+          <Feather name="clock" size={13} color={colors.primary} />
+          <Text style={[styles.summaryText, { color: colors.foreground }]}>{estTime}</Text>
         </View>
-      )}
-
-      <ScrollView style={styles.stepsContainer} showsVerticalScrollIndicator={false}>
-        {steps.map((step, idx) => (
-          <View key={idx} style={styles.step}>
-            <View style={styles.stepLeft}>
-              <View style={[styles.stepDot, {
-                backgroundColor: idx === steps.length - 1 ? colors.accent : colors.primary,
-              }]}>
-                <Text style={styles.stepNum}>{idx + 1}</Text>
-              </View>
-              {idx < steps.length - 1 && (
-                <View style={[styles.stepLine, { backgroundColor: colors.border }]} />
-              )}
-            </View>
-            <View style={styles.stepContent}>
-              <Text style={[styles.stepInstruction, { color: colors.foreground }]}>
-                {step.instruction}
+        <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
+        <View style={styles.summaryItem}>
+          <Feather name="list" size={13} color={colors.primary} />
+          <Text style={[styles.summaryText, { color: colors.foreground }]}>{steps.length} steps</Text>
+        </View>
+        {fromRoom && (
+          <>
+            <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
+            <View style={styles.summaryItem}>
+              <Feather name="navigation" size={12} color={colors.accent} />
+              <Text style={[styles.summaryText, { color: colors.foreground }]} numberOfLines={1}>
+                From {fromRoom.name}
               </Text>
-              {step.landmark && (
-                <Text style={[styles.stepLandmark, { color: colors.mutedForeground }]}>
-                  {step.landmark}
-                </Text>
-              )}
-              {step.distance && (
-                <View style={[styles.distanceBadge, { backgroundColor: colors.secondary }]}>
-                  <Text style={[styles.distanceText, { color: colors.primary }]}>{step.distance}</Text>
-                </View>
-              )}
             </View>
-          </View>
-        ))}
+          </>
+        )}
+      </View>
+
+      {/* Steps */}
+      <ScrollView showsVerticalScrollIndicator={false} style={styles.stepList}>
+        {steps.map((step, idx) => {
+          const isLast = idx === steps.length - 1;
+          const dotColor = isLast ? colors.accent : colors.primary;
+          return (
+            <View key={idx} style={styles.stepRow}>
+              <View style={styles.timeline}>
+                <View style={[styles.dot, { backgroundColor: dotColor, borderColor: dotColor + "40" }]}>
+                  {isLast ? (
+                    <Feather name="check" size={10} color="#fff" />
+                  ) : (
+                    <Text style={styles.dotNum}>{idx + 1}</Text>
+                  )}
+                </View>
+                {!isLast && <View style={[styles.line, { backgroundColor: colors.border }]} />}
+              </View>
+              <View style={styles.stepBody}>
+                <Text style={[styles.stepText, { color: colors.foreground }]}>{step.instruction}</Text>
+                {step.landmark ? (
+                  <View style={styles.landmarkRow}>
+                    <Feather name="info" size={11} color={colors.mutedForeground} />
+                    <Text style={[styles.landmark, { color: colors.mutedForeground }]}>{step.landmark}</Text>
+                  </View>
+                ) : null}
+                {step.distance ? (
+                  <View style={[styles.distBadge, { backgroundColor: colors.primary + "15" }]}>
+                    <Feather name="arrow-right" size={10} color={colors.primary} />
+                    <Text style={[styles.distText, { color: colors.primary }]}>{step.distance}</Text>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+          );
+        })}
       </ScrollView>
     </Animated.View>
   );
@@ -134,127 +154,145 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    borderTopWidth: 1,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     paddingTop: 8,
-    paddingHorizontal: 20,
-    maxHeight: "55%",
-    elevation: 16,
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 16,
+    maxHeight: "58%",
+    elevation: 20,
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 20,
   },
   handle: {
-    width: 36,
+    width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#ccc",
     alignSelf: "center",
-    marginBottom: 12,
+    marginBottom: 10,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 10,
-  },
-  headerLeft: {
-    flexDirection: "row",
-    alignItems: "center",
     gap: 10,
-    flex: 1,
+    paddingHorizontal: 18,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  destIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  destIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },
+  headerText: {
+    flex: 1,
+  },
   destName: {
     fontSize: 16,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Inter_700Bold",
   },
-  destDept: {
+  destMeta: {
     fontSize: 12,
     fontFamily: "Inter_400Regular",
     marginTop: 2,
   },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
-    marginLeft: 8,
   },
-  fromBanner: {
+  summaryBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    marginBottom: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    gap: 12,
+    marginHorizontal: 18,
+    marginTop: 10,
+    borderRadius: 12,
   },
-  fromText: {
+  summaryItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    flex: 1,
+  },
+  summaryDivider: {
+    width: 1,
+    height: 16,
+  },
+  summaryText: {
     fontSize: 12,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Inter_500Medium",
+    flex: 1,
   },
-  stepsContainer: {
-    flexGrow: 0,
+  stepList: {
+    paddingHorizontal: 18,
+    paddingTop: 14,
   },
-  step: {
+  stepRow: {
     flexDirection: "row",
     gap: 12,
-    marginBottom: 0,
   },
-  stepLeft: {
+  timeline: {
     alignItems: "center",
-    width: 28,
+    width: 26,
   },
-  stepDot: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+  dot: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
   },
-  stepNum: {
+  dotNum: {
     color: "#fff",
-    fontSize: 12,
+    fontSize: 11,
     fontFamily: "Inter_700Bold",
   },
-  stepLine: {
+  line: {
     width: 2,
     flex: 1,
-    marginVertical: 2,
-    minHeight: 16,
+    marginVertical: 3,
+    minHeight: 14,
+    borderRadius: 1,
   },
-  stepContent: {
+  stepBody: {
     flex: 1,
     paddingBottom: 16,
+    gap: 4,
   },
-  stepInstruction: {
+  stepText: {
     fontSize: 14,
     fontFamily: "Inter_500Medium",
     lineHeight: 20,
   },
-  stepLandmark: {
+  landmarkRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 4,
+  },
+  landmark: {
     fontSize: 12,
     fontFamily: "Inter_400Regular",
-    marginTop: 3,
+    flex: 1,
+    lineHeight: 16,
   },
-  distanceBadge: {
+  distBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     alignSelf: "flex-start",
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: 3,
     borderRadius: 8,
-    marginTop: 5,
   },
-  distanceText: {
+  distText: {
     fontSize: 11,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Inter_600SemiBold",
   },
 });
