@@ -3,13 +3,15 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { DEFAULT_ROOMS, Room } from "@/constants/mapData";
 
 const STORAGE_KEY = "@hospital_rooms";
-const BEACON_KEY = "@hospital_beacons";
+
+export const QR_PREFIX = "citygen://room/";
 
 export interface BeaconPosition {
   roomId: string;
   floor: number;
   x: number;
   y: number;
+  source: "beacon" | "qr";
 }
 
 interface HospitalContextType {
@@ -31,6 +33,8 @@ interface HospitalContextType {
   setDirectionsTarget: (room: Room | null) => void;
   isBeaconSimulating: boolean;
   toggleBeaconSimulation: () => void;
+  setLocationFromQR: (roomId: string) => Room | null;
+  clearLocation: () => void;
 }
 
 const HospitalContext = createContext<HospitalContextType | null>(null);
@@ -50,18 +54,9 @@ export function HospitalProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         const stored = await AsyncStorage.getItem(STORAGE_KEY);
-        if (stored) {
-          setRooms(JSON.parse(stored));
-        }
+        if (stored) setRooms(JSON.parse(stored));
       } catch {}
     })();
-  }, []);
-
-  const persistRooms = useCallback(async (updated: Room[]) => {
-    try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    } catch {}
-    setRooms(updated);
   }, []);
 
   const updateRoom = useCallback((room: Room) => {
@@ -93,17 +88,37 @@ export function HospitalProvider({ children }: { children: React.ReactNode }) {
     setRooms(DEFAULT_ROOMS);
   }, []);
 
-  const simulateBeaconMovement = useCallback((allRooms: Room[]) => {
-    const floorRooms = allRooms.filter(r => r.floor === currentFloor && r.type === "room");
-    if (floorRooms.length === 0) return;
-    const random = floorRooms[Math.floor(Math.random() * floorRooms.length)];
+  const clearLocation = useCallback(() => {
+    if (beaconInterval.current) {
+      clearInterval(beaconInterval.current);
+      beaconInterval.current = null;
+    }
+    setIsBeaconSimulating(false);
+    setYouAreHere(null);
+  }, []);
+
+  /** Set "You Are Here" from a scanned QR room ID */
+  const setLocationFromQR = useCallback((roomId: string): Room | null => {
+    // Stop any beacon simulation when QR is used
+    if (beaconInterval.current) {
+      clearInterval(beaconInterval.current);
+      beaconInterval.current = null;
+    }
+    setIsBeaconSimulating(false);
+
+    const found = rooms.find(r => r.id === roomId);
+    if (!found) return null;
+
     setYouAreHere({
-      roomId: random.id,
-      floor: random.floor,
-      x: random.x + random.width / 2,
-      y: random.y + random.height / 2,
+      roomId: found.id,
+      floor: found.floor,
+      x: found.x + found.width / 2,
+      y: found.y + found.height / 2,
+      source: "qr",
     });
-  }, [currentFloor]);
+    setCurrentFloor(found.floor);
+    return found;
+  }, [rooms]);
 
   const toggleBeaconSimulation = useCallback(() => {
     setIsBeaconSimulating(prev => {
@@ -113,17 +128,25 @@ export function HospitalProvider({ children }: { children: React.ReactNode }) {
         setYouAreHere(null);
         return false;
       } else {
-        simulateBeaconMovement(rooms);
+        // Clear any QR-set position, start random simulation
+        const floorRooms = rooms.filter(r => r.floor === currentFloor && r.type === "room");
+        if (floorRooms.length > 0) {
+          const pick = floorRooms[Math.floor(Math.random() * floorRooms.length)];
+          setYouAreHere({
+            roomId: pick.id, floor: pick.floor,
+            x: pick.x + pick.width / 2, y: pick.y + pick.height / 2,
+            source: "beacon",
+          });
+        }
         beaconInterval.current = setInterval(() => {
           setRooms(currentRooms => {
-            const floorRooms = currentRooms.filter(r => r.floor === currentFloor && r.type === "room");
-            if (floorRooms.length > 0) {
-              const random = floorRooms[Math.floor(Math.random() * floorRooms.length)];
+            const fr = currentRooms.filter(r => r.floor === currentFloor && r.type === "room");
+            if (fr.length > 0) {
+              const pick = fr[Math.floor(Math.random() * fr.length)];
               setYouAreHere({
-                roomId: random.id,
-                floor: random.floor,
-                x: random.x + random.width / 2,
-                y: random.y + random.height / 2,
+                roomId: pick.id, floor: pick.floor,
+                x: pick.x + pick.width / 2, y: pick.y + pick.height / 2,
+                source: "beacon",
               });
             }
             return currentRooms;
@@ -132,37 +155,24 @@ export function HospitalProvider({ children }: { children: React.ReactNode }) {
         return true;
       }
     });
-  }, [simulateBeaconMovement, rooms, currentFloor]);
+  }, [rooms, currentFloor]);
 
   useEffect(() => {
-    return () => {
-      if (beaconInterval.current) clearInterval(beaconInterval.current);
-    };
+    return () => { if (beaconInterval.current) clearInterval(beaconInterval.current); };
   }, []);
 
   return (
-    <HospitalContext.Provider
-      value={{
-        rooms,
-        currentFloor,
-        setCurrentFloor,
-        selectedRoom,
-        setSelectedRoom,
-        highlightedRooms,
-        setHighlightedRooms,
-        searchQuery,
-        setSearchQuery,
-        youAreHere,
-        updateRoom,
-        addRoom,
-        deleteRoom,
-        resetRooms,
-        directionsTarget,
-        setDirectionsTarget,
-        isBeaconSimulating,
-        toggleBeaconSimulation,
-      }}
-    >
+    <HospitalContext.Provider value={{
+      rooms, currentFloor, setCurrentFloor,
+      selectedRoom, setSelectedRoom,
+      highlightedRooms, setHighlightedRooms,
+      searchQuery, setSearchQuery,
+      youAreHere,
+      updateRoom, addRoom, deleteRoom, resetRooms,
+      directionsTarget, setDirectionsTarget,
+      isBeaconSimulating, toggleBeaconSimulation,
+      setLocationFromQR, clearLocation,
+    }}>
       {children}
     </HospitalContext.Provider>
   );

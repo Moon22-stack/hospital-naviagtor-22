@@ -17,6 +17,7 @@ import { useColors } from "@/hooks/useColors";
 import { useHospital } from "@/context/HospitalContext";
 import { FLOORS, Room } from "@/constants/mapData";
 import * as Haptics from "expo-haptics";
+import QRCodesSheet from "@/components/QRCodesSheet";
 
 type RoomType = Room["type"];
 const ROOM_TYPES: RoomType[] = ["room", "corridor", "elevator", "stairs", "entrance", "restroom"];
@@ -171,6 +172,7 @@ export default function AdminScreen() {
   const [editRoom, setEditRoom] = useState<Partial<Room> | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [activeFloor, setActiveFloor] = useState<number | "all">("all");
+  const [qrSheetVisible, setQrSheetVisible] = useState(false);
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const bottomPad = (Platform.OS === "web" ? 34 : insets.bottom) + 16;
@@ -239,15 +241,24 @@ export default function AdminScreen() {
               {rooms.length} rooms across {FLOORS.length} floors
             </Text>
           </View>
-          <TouchableOpacity
-            style={[styles.addBtn, { backgroundColor: colors.primary }]}
-            onPress={() => {
-              setEditRoom({});
-              setModalVisible(true);
-            }}
-          >
-            <Feather name="plus" size={18} color="#fff" />
-          </TouchableOpacity>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={[styles.qrCodeBtn, { backgroundColor: colors.secondary, borderColor: colors.border }]}
+              onPress={() => setQrSheetVisible(true)}
+            >
+              <Feather name="maximize" size={16} color={colors.primary} />
+              <Text style={[styles.qrCodeBtnText, { color: colors.primary }]}>QR Codes</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.addBtn, { backgroundColor: colors.primary }]}
+              onPress={() => {
+                setEditRoom({});
+                setModalVisible(true);
+              }}
+            >
+              <Feather name="plus" size={18} color="#fff" />
+            </TouchableOpacity>
+          </View>
         </View>
 
         <View style={[styles.searchBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -359,6 +370,11 @@ export default function AdminScreen() {
           setEditRoom(null);
         }}
       />
+
+      <QRCodesSheet
+        visible={qrSheetVisible}
+        onClose={() => setQrSheetVisible(false)}
+      />
     </View>
   );
 }
@@ -384,6 +400,24 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "Inter_400Regular",
     marginTop: 2,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  qrCodeBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1.5,
+  },
+  qrCodeBtnText: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
   },
   addBtn: {
     width: 40,
